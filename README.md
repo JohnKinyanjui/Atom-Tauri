@@ -1,0 +1,116 @@
+# Atom Tauri
+
+Atom Tauri is a modern, lightweight reimagining of the Atom editor, built with Rust, Tauri, Svelte, and CodeMirror.
+
+It keeps the familiar, calm experience of Atom—the project tree, tabs, command palette, package settings, themes, and editor layout—while replacing the old Electron-heavy runtime with a native Rust core. The goal is not to turn Atom into a different editor. The goal is to preserve what made it pleasant, make it faster, and let it participate in the modern VS Code extension ecosystem where that compatibility makes sense.
+
+> I miss the simple days.
+>
+> Atom felt approachable. You could open a folder, edit your code, install a package, and shape the editor into your own space without the tool getting in your way. Atom Tauri is motivated by the desire to bring back that simplicity—with a smaller, faster, native foundation that can keep moving forward.
+
+## What it is
+
+Atom Tauri is an independent editor project inspired by the original Atom experience. It is not an official GitHub Atom release and is not affiliated with GitHub.
+
+The application is split into two main layers:
+
+- A Rust and Tauri backend for filesystem access, projects, SQLite persistence, extension installation, language-server processes, and other native work.
+- A Svelte and CodeMirror frontend for the Atom-style interface and editing experience.
+
+## Current capabilities
+
+- Open existing folders from disk and browse their project tree.
+- Open, edit, save, and manage files in tabs.
+- Recent-project history stored in SQLite.
+- Atom-inspired menus, settings, command palette, status bar, and resizable panels.
+- Right-click tab actions for closing one, others, tabs to either side, or all tabs.
+- Real-time LSP diagnostics, error underlines, hover documentation, and go-to-definition.
+- LSP formatting on save and save notifications for lint refreshes.
+- One-click installation and detection of supported language servers.
+- Secure local VSIX installation and package uninstall.
+- Search and install extensions directly from the Open VSX Registry.
+- VS Code-compatible language and TextMate grammar contributions.
+- VS Code-compatible color themes applied across the editor and workbench.
+- VS Code-compatible file icon themes in the project tree.
+- Bundled language and theme extensions for a useful first-run experience.
+
+## Extension compatibility
+
+Atom Tauri reads the standard VS Code `package.json` contribution model. Declarative extension features are the current focus:
+
+- Languages and filename detection
+- TextMate grammars
+- Color themes
+- File icon themes
+- Language configuration metadata
+
+Extensions that depend on the full VS Code JavaScript extension-host API are not completely compatible yet. Those packages may install successfully while their runtime commands or services remain unavailable. Compatibility is being added deliberately so extension code can eventually run behind a controlled boundary instead of receiving unrestricted native access.
+
+## Language support
+
+The editor includes immediate syntax support for common languages such as Rust, Go, JavaScript, TypeScript, Python, C, C++, JSON, Markdown, HTML, CSS, Java, PHP, SQL, XML, YAML, Shell, and Svelte.
+
+Installed VS Code-compatible packages can contribute additional file associations and TextMate grammars. Supported language servers provide diagnostics, navigation, hover information, and formatting.
+
+## Development
+
+### Prerequisites
+
+- Rust and Cargo
+- Node.js
+- pnpm
+- The platform prerequisites required by Tauri 2
+
+### Install dependencies
+
+```sh
+pnpm install
+```
+
+### Run the desktop application
+
+```sh
+pnpm tauri dev
+```
+
+### Build the frontend
+
+```sh
+pnpm build
+```
+
+### Build the desktop application
+
+```sh
+pnpm tauri build
+```
+
+### Run Rust tests
+
+```sh
+cd src-tauri
+cargo test
+```
+
+## Project structure
+
+```text
+src/                         Svelte application and CodeMirror editor
+src/components/              Atom-style interface components
+src/lib/extensions/          Extension registry, themes, icons, and tokenization
+src/styles/                  Workbench and syntax theme variables
+src-tauri/src/               Rust native application core
+src-tauri/src/extensions/    VSIX, marketplace, manifest, and theme handling
+src-tauri/builtin-extensions Bundled declarative extensions
+```
+
+## Direction
+
+The long-term direction is straightforward: keep the Atom user experience recognizable, move performance-sensitive and privileged work into Rust, and adopt useful parts of the VS Code ecosystem without losing Atom's personality.
+
+Simple to open. Pleasant to use. Powerful when you need it.
+
+## License
+
+MIT
+# Atom-Tauri
