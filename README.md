@@ -12,6 +12,18 @@ It keeps the familiar, calm experience of Atom—the project tree, tabs, command
 
 Atom Tauri is an independent editor project inspired by the original Atom experience. It is not an official GitHub Atom release and is not affiliated with GitHub.
 
+## Early days
+
+Atom Tauri has only just started. The editor is already usable for projects, themes, packages, and language tooling, but the UI and compatibility layer are actively evolving. Expect rough edges while the foundation becomes stronger.
+
+### Screenshots
+
+![Atom Tauri project workspace](screenshots/screenshot-1.png)
+
+![Atom Tauri editor](screenshots/screenshot-2.png)
+
+![Atom Tauri packages and settings](screenshots/screenshot-3.png)
+
 The application is split into two main layers:
 
 - A Rust and Tauri backend for filesystem access, projects, SQLite persistence, extension installation, language-server processes, and other native work.
@@ -71,6 +83,12 @@ pnpm install
 
 ```sh
 pnpm tauri dev
+```
+
+If `pnpm tauri dev` is not available through your shell, use:
+
+```sh
+pnpm exec tauri dev
 ```
 
 ### Build the frontend

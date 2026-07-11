@@ -1,0 +1,15 @@
+:root {
+  /* Derived from packages/one-dark-ui and packages/one-dark-syntax. */
+  --atom-ui-background:#1d222e;--atom-workspace-background:#1d222e;--atom-pane-background:#1d222e;
+  --atom-panel-background:#151920;--atom-border-color:#0f1218;--atom-text-color:#abb2bf;
+  --atom-text-muted:#7f848e;--atom-text-highlight:#d7dae0;--atom-text-selected:#fff;
+  --atom-selection-background:#3e4451;--atom-accent:#528bff;--atom-accent-background:#3f74c5;
+  --atom-tab-bar-background:#151920;--atom-tab-background:#151920;--atom-tab-active-background:#1d222e;
+  --atom-tree-background:#151920;--atom-tree-selected-background:#2c313a;--atom-editor-background:#1d222e;
+  --atom-gutter-background:#1d222e;--atom-cursor-color:#528bff;--atom-status-background:#151920;
+  --atom-hover-background:#2c313a;--atom-overlay-background:#2b3038;
+  --atom-syntax-cyan:#56b6c2;--atom-syntax-blue:#61afef;--atom-syntax-purple:#c678dd;
+  --atom-syntax-green:#98c379;--atom-syntax-red:#e06c75;--atom-syntax-red-dark:#be5046;
+  --atom-syntax-orange:#d19a66;--atom-syntax-yellow:#e5c07b;--atom-syntax-comment:#5c6370;
+  color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:12px;
+}

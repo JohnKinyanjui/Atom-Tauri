@@ -1,0 +1,103 @@
+/* One Dark token colors for LSP hover / markdown fences (classHighlighter tok-*). */
+.tok-keyword,
+.tok-modifier,
+.tok-operatorKeyword,
+.tok-controlKeyword,
+.tok-moduleKeyword,
+.tok-operator {
+  color: var(--atom-syntax-purple, #c678dd);
+}
+.tok-variableName {
+  color: var(--atom-syntax-red, #e06c75);
+}
+.tok-variableName2,
+.tok-function {
+  color: var(--atom-syntax-blue, #61afef);
+}
+.tok-definition {
+  color: var(--atom-syntax-red, #e06c75);
+}
+.tok-propertyName {
+  color: var(--atom-text-color, #abb2bf);
+}
+.tok-typeName,
+.tok-namespace,
+.tok-macroName {
+  color: var(--atom-syntax-cyan, #56b6c2);
+}
+.tok-className {
+  color: var(--atom-syntax-yellow, #e5c07b);
+}
+.tok-labelName,
+.tok-attributeName {
+  color: var(--atom-syntax-orange, #d19a66);
+}
+.tok-string,
+.tok-string2,
+.tok-character,
+.tok-regexp {
+  color: var(--atom-syntax-green, #98c379);
+}
+.tok-number,
+.tok-bool,
+.tok-atom,
+.tok-unit,
+.tok-null {
+  color: var(--atom-syntax-orange, #d19a66);
+}
+.tok-comment,
+.tok-lineComment,
+.tok-blockComment,
+.tok-docComment,
+.tok-meta {
+  color: var(--atom-syntax-comment, #5c6370);
+  font-style: italic;
+}
+.tok-name {
+  color: var(--atom-text-color, #abb2bf);
+}
+.tok-punctuation,
+.tok-bracket,
+.tok-paren,
+.tok-brace,
+.tok-squareBracket,
+.tok-separator,
+.tok-angleBracket {
+  color: var(--atom-text-color, #abb2bf);
+}
+.tok-link,
+.tok-url,
+.tok-escape {
+  color: var(--atom-syntax-cyan, #56b6c2);
+}
+.tok-heading,
+.tok-heading1,
+.tok-heading2,
+.tok-heading3,
+.tok-heading4,
+.tok-heading5,
+.tok-heading6 {
+  color: var(--atom-syntax-red, #e06c75);
+  font-weight: 600;
+}
+.tok-emphasis {
+  font-style: italic;
+}
+.tok-strong {
+  font-weight: 600;
+  color: var(--atom-text-highlight, #d7dae0);
+}
+.tok-strikethrough {
+  text-decoration: line-through;
+}
+.tok-content,
+.tok-monospace {
+  color: var(--atom-text-color, #abb2bf);
+}
+.tok-invalid {
+  color: #fff;
+  background: #e05252;
+}
+.tok-local {
+  font-style: italic;
+}
