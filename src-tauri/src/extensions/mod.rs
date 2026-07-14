@@ -1,9 +1,13 @@
+mod host;
 mod manifest;
 mod marketplace;
 mod scanner;
 mod theme;
 mod vsix;
 
+pub(crate) use host::{
+    resolve_extension_main, ExtensionHostManager, ExtensionHostStatus, HostExtensionDescriptor,
+};
 pub(crate) use marketplace::{
     install as install_marketplace_extension, search as search_marketplace, MarketplaceSearchDto,
 };

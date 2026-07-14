@@ -6,12 +6,14 @@
   export let onpackages: () => void;
   export let oninstall: () => void;
   export let onsettings: () => void;
+  export let oncommandpalette: () => void;
+  export let ontoggletree: () => void;
   export let projectName: string;
   export let documentTitle: string;
   export let recentProjects: RecentProject[];
   export let onopenrecent: (path: string) => void;
 
-  let openMenu: 'file' | 'edit' | 'packages' | null = null;
+  let openMenu: 'file' | 'edit' | 'view' | 'packages' | null = null;
   $: nativeTitle = `${documentTitle} — ${projectName} — Atom`;
   $: if ('__TAURI_INTERNALS__' in globalThis) void getCurrentWindow().setTitle(nativeTitle).catch(() => undefined);
 
@@ -58,7 +60,19 @@
         </div>
       {/if}
     </div>
-    <button type="button">View</button>
+    <div class="menu-item">
+      <button type="button" onclick={() => toggle('view')}>View</button>
+      {#if openMenu === 'view'}
+        <div class="dropdown narrow">
+          <button type="button" onclick={() => { closeMenus(); oncommandpalette(); }}>
+            <span>Toggle Command Palette</span><kbd>Ctrl+Shift+P</kbd>
+          </button>
+          <button type="button" onclick={() => { closeMenus(); ontoggletree(); }}>
+            <span>Toggle Tree View</span><kbd>Ctrl+\</kbd>
+          </button>
+        </div>
+      {/if}
+    </div>
     <button type="button">Selection</button>
     <button type="button">Find</button>
     <div class="menu-item">

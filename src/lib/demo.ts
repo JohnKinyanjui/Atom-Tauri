@@ -16,6 +16,7 @@ export const demoDocuments: EditorDocument[] = [
 ];
 
 export const demoPane: Pane = {
+  kind: 'pane',
   id: 'main-pane',
   tabs: demoDocuments.map((document) => ({ id: `tab-${document.id}`, documentId: document.id })),
   activeTabId: 'tab-app'

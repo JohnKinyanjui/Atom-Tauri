@@ -179,6 +179,19 @@ pub fn scan_extension_directory(root: &Path) -> ExtensionScanResult {
                         icon_theme.resource_id = Some(path);
                     }
                 }
+                manifest.extension_path = directory
+                    .canonicalize()
+                    .unwrap_or_else(|_| directory.clone())
+                    .to_string_lossy()
+                    .into_owned();
+                // Strip Windows \\?\ prefix for stable host paths.
+                if let Some(stripped) = manifest
+                    .extension_path
+                    .strip_prefix(r"\\?\")
+                    .map(str::to_string)
+                {
+                    manifest.extension_path = stripped;
+                }
                 result.extensions.push(manifest)
             }
             Err(error) => result.diagnostics.push(diagnostic(

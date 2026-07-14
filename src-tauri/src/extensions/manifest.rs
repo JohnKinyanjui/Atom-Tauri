@@ -109,7 +109,6 @@ pub struct CommandContribution {
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-#[allow(dead_code)] // `Supported` becomes active only after an adapter passes end-to-end evidence.
 pub enum CapabilityStatus {
     Supported,
     Partial,
@@ -148,11 +147,16 @@ pub struct ExtensionManifestDto {
     pub vscode_engine: Option<String>,
     pub main: Option<String>,
     pub browser: Option<String>,
+    /// Absolute filesystem path to the unpacked extension root.
+    #[serde(default)]
+    pub extension_path: String,
     pub activation_events: Vec<String>,
     pub themes: Vec<ThemeContribution>,
     pub icon_themes: Vec<NamedPathContribution>,
     pub languages: Vec<LanguageContribution>,
     pub grammars: Vec<GrammarContribution>,
+    #[serde(default)]
+    pub commands: Vec<CommandContribution>,
     pub capabilities: Vec<CapabilityReport>,
 }
 
@@ -191,23 +195,24 @@ impl RawExtensionManifest {
         }
 
         let mut capabilities = Vec::new();
+        // Declarative adapters that ship today — report Supported so Packages UI is honest.
         if !self.contributes.themes.is_empty() {
             capabilities.push(report(
                 "color-theme",
-                CapabilityStatus::Partial,
+                CapabilityStatus::Supported,
                 Some((
-                    "THEME_ADAPTER_PENDING",
-                    "Theme metadata is discovered but the Atom theme adapter is not connected yet",
+                    "COLOR_THEME_SUPPORTED",
+                    "Workbench colors and TextMate token colors apply across the Atom UI and editor",
                 )),
             ));
         }
         if !self.contributes.icon_themes.is_empty() {
             capabilities.push(report(
                 "file-icon-theme",
-                CapabilityStatus::Partial,
+                CapabilityStatus::Supported,
                 Some((
-                    "ICON_THEME_PARTIAL",
-                    "File icon themes are available in the project tree; product icons are not changed",
+                    "FILE_ICON_THEME_SUPPORTED",
+                    "File and folder icons apply in the project tree (font glyphs and SVG/PNG assets)",
                 )),
             ));
         }
@@ -217,17 +222,17 @@ impl RawExtensionManifest {
                 CapabilityStatus::Unsupported,
                 Some((
                     "PRODUCT_ICON_THEME_UNSUPPORTED",
-                    "Product icon themes are not supported yet",
+                    "Product icon themes (UI chrome glyphs) are not supported yet",
                 )),
             ));
         }
         if !self.contributes.languages.is_empty() {
             capabilities.push(report(
                 "language-detection",
-                CapabilityStatus::Partial,
+                CapabilityStatus::Supported,
                 Some((
-                    "LANGUAGE_ADAPTER_PENDING",
-                    "Language metadata is discovered but editor detection is not connected yet",
+                    "LANGUAGE_DETECTION_SUPPORTED",
+                    "Filename, extension, and first-line associations select the editor language",
                 )),
             ));
             if self
@@ -241,7 +246,7 @@ impl RawExtensionManifest {
                     CapabilityStatus::Partial,
                     Some((
                         "LANGUAGE_CONFIGURATION_PARTIAL",
-                        "Only a tested subset of language configuration is supported",
+                        "Language configuration is stored; only a subset drives editor behavior today",
                     )),
                 ));
             }
@@ -249,15 +254,22 @@ impl RawExtensionManifest {
         if !self.contributes.grammars.is_empty() {
             capabilities.push(report(
                 "textmate-grammar",
-                CapabilityStatus::Partial,
-                Some(("TEXTMATE_ADAPTER_PENDING", "Grammar metadata is discovered but CodeMirror tokenization is not connected yet")),
+                CapabilityStatus::Supported,
+                Some((
+                    "TEXTMATE_GRAMMAR_SUPPORTED",
+                    "TextMate grammars highlight open files via Oniguruma",
+                )),
             ));
         }
+        // Runtime / host features that are intentionally not executed yet.
         if !self.contributes.snippets.is_empty() {
             capabilities.push(report(
                 "snippets",
                 CapabilityStatus::Unsupported,
-                Some(("SNIPPETS_UNSUPPORTED", "Snippets are not supported yet")),
+                Some((
+                    "SNIPPETS_UNSUPPORTED",
+                    "Snippet contributions install but are not expanded in the editor yet",
+                )),
             ));
         }
         if !self.contributes.commands.is_empty() {
@@ -266,7 +278,7 @@ impl RawExtensionManifest {
                 CapabilityStatus::Unsupported,
                 Some((
                     "COMMAND_EXECUTION_UNSUPPORTED",
-                    "Contributed command execution is not supported yet",
+                    "Contributed commands need the extension host; they are listed only",
                 )),
             ));
         }
@@ -276,17 +288,17 @@ impl RawExtensionManifest {
                 CapabilityStatus::Unsupported,
                 Some((
                     "CONFIGURATION_UNSUPPORTED",
-                    "Contributed configuration is not supported yet",
+                    "Contributed settings schemas are not wired into the Settings UI yet",
                 )),
             ));
         }
         if self.main.is_some() {
             capabilities.push(report(
                 "node-extension",
-                CapabilityStatus::Unsupported,
+                CapabilityStatus::Partial,
                 Some((
-                    "NODE_EXTENSION_UNSUPPORTED",
-                    "Node extensions require the future isolated extension host",
+                    "NODE_EXTENSION_HOST_MVP",
+                    "Node entry points run in the isolated extension host when workspace trust is enabled; only a small vscode API subset is available",
                 )),
             ));
         }
@@ -296,7 +308,7 @@ impl RawExtensionManifest {
                 CapabilityStatus::Unsupported,
                 Some((
                     "WEB_EXTENSION_UNSUPPORTED",
-                    "Web extensions require the future worker extension host",
+                    "Web extension entry points are never executed",
                 )),
             ));
         }
@@ -315,11 +327,13 @@ impl RawExtensionManifest {
             vscode_engine: self.engines.get("vscode").cloned(),
             main: self.main,
             browser: self.browser,
+            extension_path: String::new(),
             activation_events: self.activation_events,
             themes: self.contributes.themes,
             icon_themes: self.contributes.icon_themes,
             languages: self.contributes.languages,
             grammars: self.contributes.grammars,
+            commands: self.contributes.commands,
             capabilities,
         })
     }
@@ -354,9 +368,10 @@ mod tests {
             .iter()
             .map(|item| (item.capability, item.status.clone()))
             .collect::<BTreeMap<_, _>>();
-        assert_eq!(statuses["color-theme"], CapabilityStatus::Partial);
-        assert_eq!(statuses["textmate-grammar"], CapabilityStatus::Partial);
+        assert_eq!(statuses["color-theme"], CapabilityStatus::Supported);
+        assert_eq!(statuses["language-detection"], CapabilityStatus::Supported);
+        assert_eq!(statuses["textmate-grammar"], CapabilityStatus::Supported);
         assert_eq!(statuses["snippets"], CapabilityStatus::Unsupported);
-        assert_eq!(statuses["node-extension"], CapabilityStatus::Unsupported);
+        assert_eq!(statuses["node-extension"], CapabilityStatus::Partial);
     }
 }

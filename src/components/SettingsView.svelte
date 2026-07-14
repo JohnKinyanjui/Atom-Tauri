@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CapabilityDiagnostic, ExtensionManifestDto } from '../lib/extensions/contracts';
+  import type { CapabilityDiagnostic, ExtensionHostStatus, ExtensionManifestDto } from '../lib/extensions/contracts';
   import type { LanguageServer, MarketplaceExtension, MarketplaceSearchResult } from '../lib/models';
   import { commands } from '../lib/commands';
   import {
@@ -8,6 +8,17 @@
     editorSettingFields,
     type SettingField,
   } from '../lib/config';
+  import {
+    extensionHostStatus,
+    loadWorkspaceTrustPreference,
+    maybeAutostartExtensionHost,
+    refreshExtensionHostStatus,
+    setWorkspaceTrust,
+    startExtensionHost,
+    stopExtensionHost,
+  } from '../lib/extensions/host';
+  import { projectTree } from '../lib/state';
+  import { get } from 'svelte/store';
 
   export let extensions: ExtensionManifestDto[];
   export let diagnostics: CapabilityDiagnostic[];
@@ -24,7 +35,7 @@
   export let onapplyicontheme: (resourceId: string) => Promise<void>;
   export let initialPanel: NavId | undefined = undefined;
 
-  type NavId = 'core' | 'editor' | 'keybindings' | 'packages' | 'themes' | 'updates' | 'install' | 'servers';
+  type NavId = 'core' | 'editor' | 'keybindings' | 'packages' | 'themes' | 'updates' | 'install' | 'servers' | 'extensions-host';
 
   let activeNav: NavId = initialPanel ?? 'core';
   let query = '';
@@ -113,6 +124,79 @@
   ];
   let activeSyntax = localStorage.getItem('atom.activeThemeResource') ?? 'one-dark-syntax';
   let activeIcon = localStorage.getItem('atom.activeIconThemeResource') ?? '';
+  let hostTrusted = loadWorkspaceTrustPreference();
+  let hostBusy = false;
+  $: hostStatus = $extensionHostStatus as ExtensionHostStatus;
+
+  async function refreshHostStatus(): Promise<void> {
+    try {
+      await refreshExtensionHostStatus();
+      hostTrusted = loadWorkspaceTrustPreference();
+    } catch (error) {
+      installMessage = errorText(error);
+    }
+  }
+
+  async function onTrustChange(trusted: boolean): Promise<void> {
+    hostBusy = true;
+    try {
+      await setWorkspaceTrust(trusted);
+      hostTrusted = trusted;
+      installMessage = trusted
+        ? 'Workspace trusted. Start the extension host to load Node packages.'
+        : 'Workspace restricted. Extension host stopped.';
+      if (trusted) {
+        const root = get(projectTree)[0]?.path;
+        await maybeAutostartExtensionHost(root);
+      }
+      await refreshHostStatus();
+    } catch (error) {
+      installMessage = errorText(error);
+    } finally {
+      hostBusy = false;
+    }
+  }
+
+  async function onStartHost(): Promise<void> {
+    hostBusy = true;
+    try {
+      const root = get(projectTree)[0]?.path;
+      await startExtensionHost(root);
+      installMessage = 'Extension host started.';
+      await refreshHostStatus();
+    } catch (error) {
+      installMessage = errorText(error);
+    } finally {
+      hostBusy = false;
+    }
+  }
+
+  async function onStopHost(): Promise<void> {
+    hostBusy = true;
+    try {
+      await stopExtensionHost();
+      installMessage = 'Extension host stopped.';
+      await refreshHostStatus();
+    } catch (error) {
+      installMessage = errorText(error);
+    } finally {
+      hostBusy = false;
+    }
+  }
+
+  async function onActivateExtension(extensionId: string): Promise<void> {
+    hostBusy = true;
+    try {
+      const { atomNative } = await import('../lib/tauri');
+      await atomNative.extensionHostActivate(extensionId);
+      installMessage = `Activated ${extensionId}.`;
+      await refreshHostStatus();
+    } catch (error) {
+      installMessage = errorText(error);
+    } finally {
+      hostBusy = false;
+    }
+  }
 
   const navItems: { id: NavId; label: string; icon: string }[] = [
     { id: 'core', label: 'Core', icon: '⚙' },
@@ -123,10 +207,30 @@
     { id: 'updates', label: 'Updates', icon: '↓' },
     { id: 'install', label: 'Install', icon: '+' },
     { id: 'servers', label: 'Language Servers', icon: '◈' },
+    { id: 'extensions-host', label: 'Extension Host', icon: '⬡' },
   ];
 
   const statusLabel = (status: string): string =>
     status === 'supported' ? 'Supported' : status === 'partial' ? 'Partial' : 'Unsupported';
+
+  function capabilitySummary(extension: ExtensionManifestDto): { supported: number; partial: number; unsupported: number } {
+    let supported = 0;
+    let partial = 0;
+    let unsupported = 0;
+    for (const capability of extension.capabilities) {
+      if (capability.status === 'supported') supported += 1;
+      else if (capability.status === 'partial') partial += 1;
+      else unsupported += 1;
+    }
+    return { supported, partial, unsupported };
+  }
+
+  function orderedCapabilities(extension: ExtensionManifestDto) {
+    const rank = (status: string): number =>
+      status === 'supported' ? 0 : status === 'partial' ? 1 : 2;
+    return [...extension.capabilities].sort((left, right) =>
+      rank(left.status) - rank(right.status) || left.capability.localeCompare(right.capability));
+  }
 
   const errorText = (error: unknown): string =>
     typeof error === 'object' && error !== null && 'message' in error
@@ -489,7 +593,7 @@
             </h1>
             <p class="section-help">
               <span class="help-icon">?</span>
-              Packages you install from VSIX or Open VSX. Built-in language packs (syntax grammars) stay out of this list unless you expand them below.
+              Packages from VSIX or Open VSX. Green badges are declarative features Atom already uses (themes, icons, languages, grammars). Red badges need the future extension host and never run as Node/web code. Built-in language packs are listed separately below.
             </p>
             <div class="search-container">
               <input class="search-input" bind:value={query} type="search" placeholder="Filter packages by name" aria-label="Filter packages" />
@@ -507,9 +611,19 @@
             {:else}
               <div class="package-container">
                 {#each filteredExtensions as extension (extension.id)}
+                  {@const summary = capabilitySummary(extension)}
+                  {@const caps = orderedCapabilities(extension)}
                   <article class="package-card">
-                    <div class="stats">
-                      <span class="stats-item"><span class="stats-icon">★</span><span class="value">{extension.capabilities.filter((c) => c.status === 'supported').length}</span></span>
+                    <div class="stats" title="Declarative features Atom can use from this package">
+                      {#if summary.supported > 0}
+                        <span class="stats-item"><span class="stats-icon ok">✓</span><span class="value">{summary.supported}</span></span>
+                      {/if}
+                      {#if summary.partial > 0}
+                        <span class="stats-item"><span class="stats-icon partial">~</span><span class="value">{summary.partial}</span></span>
+                      {/if}
+                      {#if summary.unsupported > 0}
+                        <span class="stats-item"><span class="stats-icon bad">✕</span><span class="value">{summary.unsupported}</span></span>
+                      {/if}
                     </div>
                     <div class="body">
                       <h4 class="card-name">
@@ -517,10 +631,16 @@
                         <span class="package-version">{extension.version}</span>
                       </h4>
                       <p class="package-description">{extension.description || extension.id}</p>
-                      {#if extension.capabilities.length > 0}
+                      {#if caps.length > 0}
                         <div class="capability-row">
-                          {#each extension.capabilities as capability}
-                            <span class="cap" class:partial={capability.status === 'partial'} class:unsupported={capability.status === 'unsupported'} title={capability.diagnostics.map((d) => d.message).join('\n')}>
+                          {#each caps as capability}
+                            <span
+                              class="cap"
+                              class:supported={capability.status === 'supported'}
+                              class:partial={capability.status === 'partial'}
+                              class:unsupported={capability.status === 'unsupported'}
+                              title={capability.diagnostics.map((d) => d.message).join('\n') || statusLabel(capability.status)}
+                            >
                               {capability.capability} · {statusLabel(capability.status)}
                             </span>
                           {/each}
@@ -535,10 +655,32 @@
                       <div class="meta-controls">
                         <div class="btn-toolbar">
                           <div class="btn-group package-actions">
+                            {#if extension.themes.some((theme) => theme.resourceId)}
+                              <button
+                                type="button"
+                                class="btn btn-info"
+                                disabled={packageActionId !== ''}
+                                onclick={() => {
+                                  const resourceId = extension.themes.find((theme) => theme.resourceId)?.resourceId;
+                                  if (resourceId) void applyTheme(resourceId);
+                                }}
+                              >Apply Theme</button>
+                            {/if}
+                            {#if extension.iconThemes.some((theme) => theme.resourceId)}
+                              <button
+                                type="button"
+                                class="btn btn-info"
+                                disabled={packageActionId !== ''}
+                                onclick={() => {
+                                  const resourceId = extension.iconThemes.find((theme) => theme.resourceId)?.resourceId;
+                                  if (resourceId) void applyIconTheme(resourceId);
+                                }}
+                              >Apply Icons</button>
+                            {/if}
                             <button type="button" class="btn" disabled={packageActionId !== ''} onclick={() => void uninstallPackage(extension)}>
                               {packageActionId === extension.id ? 'Uninstalling…' : 'Uninstall'}
                             </button>
-                            <span class="status-indicator" title="Enabled"></span>
+                            <span class="status-indicator" title="Installed and scanned"></span>
                           </div>
                         </div>
                       </div>
@@ -909,8 +1051,82 @@
           </div>
         </section>
 
+      <!-- EXTENSION HOST -->
+      {:else if activeNav === 'extensions-host'}
+        <section class="section">
+          <div class="section-container">
+            <h1 class="section-heading"><span class="heading-icon">⬡</span> Extension Host</h1>
+            <p class="section-help">
+              <span class="help-icon">?</span>
+              Node extensions run in an isolated process (never in the webview). Workspace trust is required. Only a small
+              <code>vscode</code> API subset is available: commands, window messages, workspace folders/configuration, Uri, EventEmitter, Disposable.
+            </p>
+            {#if installMessage}<div class="alert alert-info" role="status">{installMessage}</div>{/if}
+            <div class="control-group">
+              <div class="setting-title">Workspace trust</div>
+              <div class="setting-description">
+                When trusted, Atom may start the Node extension host and load package <code>main</code> entry points for the current folder.
+              </div>
+              <label class="checkbox-row">
+                <input type="checkbox" checked={hostTrusted} onchange={(event) => void onTrustChange((event.currentTarget as HTMLInputElement).checked)} />
+                Trust this workspace for extension execution
+              </label>
+            </div>
+            <div class="control-group">
+              <div class="setting-title">Host status</div>
+              <p class="package-description">
+                Running: <strong>{hostStatus.running ? 'yes' : 'no'}</strong>
+                · Trusted: <strong>{hostStatus.trusted ? 'yes' : 'no'}</strong>
+                {#if hostStatus.pid}· PID: <strong>{hostStatus.pid}</strong>{/if}
+                {#if hostStatus.nodePath}<br />Node: <code>{hostStatus.nodePath}</code>{/if}
+                {#if hostStatus.hostScript}<br />Script: <code>{hostStatus.hostScript}</code>{/if}
+                {#if hostStatus.lastError}<br /><span class="error-text">{hostStatus.lastError}</span>{/if}
+              </p>
+              {#if hostStatus.activated.length}
+                <p class="package-description">Activated: {hostStatus.activated.join(', ')}</p>
+              {/if}
+              <div class="btn-group" style="margin-top:10px">
+                <button type="button" class="btn btn-info" disabled={hostBusy || !hostTrusted} onclick={() => void onStartHost()}>
+                  {hostBusy ? 'Working…' : 'Start / Restart Host'}
+                </button>
+                <button type="button" class="btn" disabled={hostBusy || !hostStatus.running} onclick={() => void onStopHost()}>Stop Host</button>
+                <button type="button" class="btn" disabled={hostBusy} onclick={() => void refreshHostStatus()}>Refresh</button>
+              </div>
+            </div>
+            <div class="control-group">
+              <div class="setting-title">Executable packages</div>
+              <p class="setting-description">Installed packages that declare a Node <code>main</code> entry.</p>
+              <div class="package-container">
+                {#each extensions.filter((extension) => extension.main && extension.extensionPath) as extension (extension.id)}
+                  <article class="package-card">
+                    <div class="body">
+                      <h4 class="card-name">
+                        <span class="package-name">{extension.displayName}</span>
+                        <span class="package-version">{extension.version}</span>
+                      </h4>
+                      <p class="package-description"><code>{extension.main}</code> · {extension.extensionPath}</p>
+                    </div>
+                    <div class="meta">
+                      <div class="meta-controls">
+                        <button
+                          type="button"
+                          class="btn btn-info"
+                          disabled={hostBusy || !hostStatus.running}
+                          onclick={() => void onActivateExtension(extension.id)}
+                        >Activate</button>
+                      </div>
+                    </div>
+                  </article>
+                {:else}
+                  <div class="alert alert-info">No installed packages declare a Node main entry. Install a VSIX with <code>main</code> or use the fixture under tests/fixtures/extensions.</div>
+                {/each}
+              </div>
+            </div>
+          </div>
+        </section>
+
       <!-- LANGUAGE SERVERS -->
-      {:else}
+      {:else if activeNav === 'servers'}
         <section class="section packages">
           <div class="section-container">
             <h1 class="section-heading"><span class="heading-icon">◈</span> Language Servers <span class="section-heading-count">{languageServers.length}</span></h1>
@@ -1112,9 +1328,11 @@
   .package-card:hover { background: #1e2229; }
   .package-card.disabled .body, .package-card.disabled .avatar, .package-card.disabled .author, .package-card.disabled .stats { opacity: 0.55; }
   .package-card .stats { float: right; margin-left: 12px; }
-  .stats-item { display: inline-flex; align-items: center; gap: 5px; margin-left: 12px; height: 24px; color: #d7dae0; font-size: 11px; }
-  .stats-icon { color: #7f848e; }
+  .stats-item { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; height: 24px; color: #d7dae0; font-size: 11px; }
+  .stats-icon { color: #7f848e; font-weight: 700; }
   .stats-icon.ok { color: #98c379; }
+  .stats-icon.partial { color: #e5c07b; }
+  .stats-icon.bad { color: #e06c75; }
   .package-card .body { min-height: 52px; padding-right: 8px; }
   .card-name { margin: 0 0 0.2em; font-size: 1.15em; font-weight: 300; line-height: 1.4; }
   .package-name { margin-right: 0.45em; font-weight: 700; color: #d7dae0; }
@@ -1125,9 +1343,14 @@
   }
   .package-description code { padding: 0 4px; border-radius: 2px; background: #1b1d23; color: #56b6c2; font: 11px/1.4 Menlo, Consolas, monospace; }
   .capability-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
-  .cap { padding: 2px 6px; border-radius: 3px; background: #274b34; color: #98c379; font-size: 10px; }
+  .cap { padding: 2px 6px; border-radius: 3px; background: #2a2f38; color: #abb2bf; font-size: 10px; }
+  .cap.supported { background: #274b34; color: #98c379; }
   .cap.partial { background: #554526; color: #e5c07b; }
   .cap.unsupported { background: #4b2c32; color: #e06c75; }
+  .package-actions .btn { margin-left: 0; }
+  .package-actions .btn + .btn { margin-left: -1px; }
+  .checkbox-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--atom-text-color); font-size: 12px; }
+  .error-text { color: #e06c75; }
   .meta { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-end; width: 100%; margin-top: 4px; clear: both; }
   .meta-user { flex: 1 0 auto; display: flex; align-items: center; margin-top: 10px; margin-right: 10px; }
   .avatar {

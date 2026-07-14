@@ -32,11 +32,18 @@ The application is split into two main layers:
 ## Current capabilities
 
 - Open existing folders from disk and browse their project tree.
+- Load large project trees lazily so folders such as `node_modules` do not freeze the workbench.
 - Open, edit, save, and manage files in tabs.
+- Split the workspace right or down into nested Atom-style panes while sharing live buffers safely.
+- Resize split dividers, close panes, and drag tabs within or between panes.
+- Restore the last project, pane layout, tabs, active pane, sidebar width, dock visibility/heights, cursor positions, and bounded unsaved buffers after restart.
 - Recent-project history stored in SQLite.
 - Atom-inspired menus, settings, command palette, status bar, and resizable panels.
-- Right-click tab actions for closing one, others, tabs to either side, or all tabs.
-- Real-time LSP diagnostics, error underlines, hover documentation, and go-to-definition.
+- Reliable `Ctrl+Shift+P` command palette access even while the editor has focus.
+- `Ctrl+P` quick open for project files, with Rust-side indexing that skips heavy directories.
+- Right-click tab actions for close, close others/saved/left/right/all, reopen closed, reveal in tree, copy path, and split.
+- Keyboard coverage for close (`Ctrl+W`), tab cycle (`Ctrl+Tab`), reopen closed (`Ctrl+Shift+T`), definition (`F12`), references (`Shift+F12`), and rename (`F2`).
+- Real-time LSP diagnostics, error underlines, hover documentation, completion, go-to-definition, find-references, and rename.
 - LSP formatting on save and save notifications for lint refreshes.
 - One-click installation and detection of supported language servers.
 - Secure local VSIX installation and package uninstall.
@@ -45,6 +52,19 @@ The application is split into two main layers:
 - VS Code-compatible color themes applied across the editor and workbench.
 - VS Code-compatible file icon themes in the project tree.
 - Bundled language and theme extensions for a useful first-run experience.
+- Project-aware Run controls for Flutter, Dart, Rust, Go, and npm projects, with streamed output and process stopping.
+
+## Honest status
+
+Atom Tauri is early-stage. Validated product completeness is roughly **46%** based on tested capabilities in `docs/migration-audit.md`. It is useful for real folders, editing, packages, themes, and core language tooling, but it is not yet a complete daily-driver replacement for Atom or VS Code.
+
+## Running projects
+
+When the project root contains a supported manifest, Atom Tauri adds a play button to the status bar. Flutter is detected from `pubspec.yaml`; Dart, Cargo, Go modules, and npm `dev`/`start` scripts are also recognized.
+
+- Click the status-bar play button or press `Ctrl+F5` to run.
+- Press `Shift+F5` or click the stop button to terminate the process tree.
+- Build and runtime output appears in the resizable bottom Output dock.
 
 ## Extension compatibility
 
@@ -56,7 +76,7 @@ Atom Tauri reads the standard VS Code `package.json` contribution model. Declara
 - File icon themes
 - Language configuration metadata
 
-Extensions that depend on the full VS Code JavaScript extension-host API are not completely compatible yet. Those packages may install successfully while their runtime commands or services remain unavailable. Compatibility is being added deliberately so extension code can eventually run behind a controlled boundary instead of receiving unrestricted native access.
+Extensions that depend on the full VS Code JavaScript extension-host API are only **partially** compatible. Declarative contributions (themes, icons, languages, grammars) work without running package code. Packages that declare a Node `main` can run in an **isolated extension host** after **workspace trust** is enabled (Settings → Extension Host). Only a small `vscode` API subset is available (commands, window messages, basic workspace data). Unsupported APIs throw clear errors. See `docs/extension-host.md`.
 
 ## Language support
 
@@ -101,6 +121,22 @@ pnpm build
 
 ```sh
 pnpm tauri build
+```
+
+### GPU acceleration
+
+Atom Tauri enables WebView2 hardware acceleration on Windows:
+
+- Chromium GPU rasterization / zero-copy flags via `additionalBrowserArgs`
+- Discrete-GPU preference on NVIDIA Optimus / AMD switchable graphics
+- CSS layer promotion for the editor, tree, and scroll panels
+
+If the UI falls back to software rendering (rare driver blocklists), update GPU drivers or remove the blocklist flag carefully. Background throttling is disabled so the editor keeps compositing when focus moves within the app.
+
+### Run frontend unit tests
+
+```sh
+pnpm test
 ```
 
 ### Run Rust tests

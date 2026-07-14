@@ -106,6 +106,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "url",
+ "windows-sys 0.59.0",
  "zip",
 ]
 

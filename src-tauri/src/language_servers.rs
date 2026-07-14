@@ -137,6 +137,13 @@ pub fn resolve_binary(command: &str) -> Option<PathBuf> {
     None
 }
 
+/// Fast PATH-only lookup for UI discovery such as project runner buttons.
+/// Unlike language-server detection, this never starts package managers or SDK tools.
+pub fn resolve_binary_fast(command: &str) -> Option<PathBuf> {
+    seed_tool_paths();
+    resolve_binary_shallow(command)
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LanguageServerDto {
@@ -518,6 +525,7 @@ fn resolve_binary_shallow(command: &str) -> Option<PathBuf> {
     let candidates = [
         format!("{command}.cmd"),
         format!("{command}.exe"),
+        format!("{command}.bat"),
         command.to_string(),
     ];
     #[cfg(not(windows))]

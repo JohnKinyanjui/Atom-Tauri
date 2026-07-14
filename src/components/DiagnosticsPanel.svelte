@@ -1,18 +1,39 @@
 <script lang="ts">
   import type { EditorIssue } from '../lib/models';
   export let issues: EditorIssue[];
+  export let height = 180;
   export let onselect: (issue: EditorIssue) => void;
   export let onclose: () => void;
+  export let onheight: (height: number) => void = () => undefined;
   const severity = (value?: number): string => value === 1 ? 'error' : value === 2 ? 'warning' : 'info';
   const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
-  let panelHeight = 180;
+  let panelHeight = height;
   let resizeStartY = 0;
-  let resizeStartHeight = 180;
-  function beginResize(event: PointerEvent): void { resizeStartY = event.clientY; resizeStartHeight = panelHeight; (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId); }
-  function resize(event: PointerEvent): void { if (!(event.currentTarget as HTMLElement).hasPointerCapture(event.pointerId)) return; panelHeight = Math.max(80, Math.min(520, resizeStartHeight + resizeStartY - event.clientY)); }
+  let resizeStartHeight = height;
+  $: if (height !== panelHeight && resizeStartY === 0) panelHeight = height;
+  function beginResize(event: PointerEvent): void {
+    resizeStartY = event.clientY;
+    resizeStartHeight = panelHeight;
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  }
+  function resize(event: PointerEvent): void {
+    if (!(event.currentTarget as HTMLElement).hasPointerCapture(event.pointerId)) return;
+    panelHeight = Math.max(80, Math.min(520, resizeStartHeight + resizeStartY - event.clientY));
+    onheight(panelHeight);
+  }
+  function endResize(event?: PointerEvent): void {
+    if (event) {
+      const element = event.currentTarget as HTMLElement;
+      if (element.hasPointerCapture?.(event.pointerId)) {
+        try { element.releasePointerCapture(event.pointerId); } catch { /* already released */ }
+      }
+    }
+    resizeStartY = 0;
+    onheight(panelHeight);
+  }
 </script>
 <section class="diagnostics-dock" style={`height:${panelHeight}px;flex-basis:${panelHeight}px`} aria-label="Diagnostics">
-  <button class="resize-handle" aria-label="Resize diagnostics panel" onpointerdown={beginResize} onpointermove={resize}></button>
+  <button type="button" class="resize-handle" aria-label="Resize diagnostics panel" onpointerdown={beginResize} onpointermove={resize} onpointerup={endResize} onpointercancel={endResize} onlostpointercapture={endResize}></button>
   <header><strong>Diagnostics</strong><span>{issues.length} {issues.length === 1 ? 'issue' : 'issues'}</span><button onclick={onclose} aria-label="Close diagnostics">×</button></header>
   <div class="issue-list">
     {#each issues as issue, index (`${issue.path}:${issue.diagnostic.range.start.line}:${issue.diagnostic.range.start.character}:${index}`)}

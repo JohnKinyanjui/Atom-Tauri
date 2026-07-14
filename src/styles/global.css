@@ -1,1 +1,34 @@
-*{box-sizing:border-box}html,body,#app{width:100%;height:100%;margin:0;overflow:hidden}body{background:var(--atom-workspace-background);color:var(--atom-text-color);font-family:inherit;font-size:12px}button,input{font-family:inherit}button{user-select:none}::-webkit-scrollbar{width:12px;height:12px}::-webkit-scrollbar-track{background:var(--atom-panel-background)}::-webkit-scrollbar-thumb{background:var(--atom-hover-background);border:3px solid var(--atom-panel-background);border-radius:6px}::selection{background:var(--atom-selection-background)}
+*{box-sizing:border-box}
+html,body,#app{width:100%;height:100%;margin:0;overflow:hidden}
+/* Prefer GPU compositing for the workbench shell (WebView2 / Chromium). */
+html{background:var(--atom-workspace-background);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+body{
+  background:var(--atom-workspace-background);
+  color:var(--atom-text-color);
+  font-family:inherit;
+  font-size:12px;
+  transform:translateZ(0);
+}
+#app{transform:translateZ(0);isolation:isolate}
+button,input{font-family:inherit}
+button{user-select:none}
+/* Scroll surfaces as independent layers — reduces main-thread paint cost while scrolling. */
+.tree-view,
+.pane-area,
+.cm-scroller,
+.cm-editor,
+.output-lines,
+.issue-list,
+.results,
+.panels-item{
+  transform:translateZ(0);
+  backface-visibility:hidden;
+  contain:layout style paint;
+}
+::-webkit-scrollbar{width:12px;height:12px}
+::-webkit-scrollbar-track{background:var(--atom-panel-background)}
+::-webkit-scrollbar-thumb{background:var(--atom-hover-background);border:3px solid var(--atom-panel-background);border-radius:6px}
+::selection{background:var(--atom-selection-background)}
+@media (prefers-reduced-motion:reduce){
+  .tree-view,.pane-area,.cm-scroller,.cm-editor,.output-lines,.issue-list,.results,.panels-item{transform:none;backface-visibility:visible}
+}

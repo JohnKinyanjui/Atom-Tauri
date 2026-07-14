@@ -556,13 +556,7 @@ impl LspManager {
         let mut attached = 0usize;
         for (path, doc) in snapshot {
             if self
-                .open(
-                    app,
-                    Path::new(&path),
-                    &doc.root,
-                    &doc.language,
-                    &doc.text,
-                )
+                .open(app, Path::new(&path), &doc.root, &doc.language, &doc.text)
                 .is_ok()
             {
                 attached += 1;
@@ -715,9 +709,12 @@ impl LspManager {
         });
         let mut parts: Vec<String> = Vec::new();
         for server in servers {
-            if let Ok(result) =
-                self.request_server(server.id, "textDocument/hover", params.clone(), Duration::from_secs(5))
-            {
+            if let Ok(result) = self.request_server(
+                server.id,
+                "textDocument/hover",
+                params.clone(),
+                Duration::from_secs(5),
+            ) {
                 if let Some(text) = hover_text(&result) {
                     if !text.trim().is_empty() {
                         parts.push(text);
@@ -734,6 +731,67 @@ impl LspManager {
                 "value": parts.join("\n\n---\n\n")
             }
         }))
+    }
+
+    pub fn completion(
+        &self,
+        path: &Path,
+        language: &str,
+        line: u32,
+        character: u32,
+    ) -> Result<Value, AppError> {
+        self.request_first(
+            path,
+            language,
+            "textDocument/completion",
+            json!({
+                "textDocument": { "uri": uri(path)? },
+                "position": { "line": line, "character": character },
+                "context": { "triggerKind": 1 }
+            }),
+            Duration::from_secs(5),
+        )
+    }
+
+    pub fn references(
+        &self,
+        path: &Path,
+        language: &str,
+        line: u32,
+        character: u32,
+    ) -> Result<Value, AppError> {
+        self.request_first(
+            path,
+            language,
+            "textDocument/references",
+            json!({
+                "textDocument": { "uri": uri(path)? },
+                "position": { "line": line, "character": character },
+                "context": { "includeDeclaration": true }
+            }),
+            Duration::from_secs(8),
+        )
+    }
+
+    pub fn rename(
+        &self,
+        path: &Path,
+        language: &str,
+        line: u32,
+        character: u32,
+        new_name: &str,
+    ) -> Result<Value, AppError> {
+        self.request_first(
+            path,
+            language,
+            "textDocument/rename",
+            json!({
+                "textDocument": { "uri": uri(path)? },
+                "position": { "line": line, "character": character },
+                "newName": new_name
+            }),
+            Duration::from_secs(8),
+        )
     }
 
     fn request_first(
@@ -807,9 +865,11 @@ fn hover_text(result: &Value) -> Option<String> {
         let joined = items
             .iter()
             .filter_map(|item| {
-                item.as_str()
-                    .map(str::to_string)
-                    .or_else(|| item.get("value").and_then(Value::as_str).map(str::to_string))
+                item.as_str().map(str::to_string).or_else(|| {
+                    item.get("value")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
             })
             .collect::<Vec<_>>()
             .join("\n\n");

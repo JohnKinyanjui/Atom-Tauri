@@ -3,9 +3,10 @@
   import { get } from 'svelte/store';
   import { basicSetup } from 'codemirror';
   import { EditorView, hoverTooltip, keymap, highlightSpecialChars, Decoration } from '@codemirror/view';
-  import { EditorState, StateEffect, StateField, type Range, type Text } from '@codemirror/state';
+  import { Annotation, EditorState, StateEffect, StateField, type Range, type Text } from '@codemirror/state';
   import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
   import { indentUnit, syntaxHighlighting, StreamLanguage } from '@codemirror/language';
+  import { autocompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
   import { javascript } from '@codemirror/lang-javascript';
   import { go } from '@codemirror/lang-go';
   import { markdown } from '@codemirror/lang-markdown';
@@ -22,8 +23,11 @@
   export let onchange: (content: string) => void;
   export let diagnostics: LspDiagnostic[];
   export let navigationTarget: NavigationTarget | undefined;
+  export let initialCursor: { line: number; character: number } | undefined = undefined;
+  export let oncursor: (line: number, character: number, scrollTop: number) => void = () => undefined;
   export let ondefinition: (line: number, character: number) => void;
   export let onhover: (line: number, character: number) => Promise<string | null>;
+  export let oncomplete: (line: number, character: number) => Promise<Completion[]>;
 
   let host: HTMLDivElement;
   let view: EditorView | undefined;
@@ -32,6 +36,36 @@
   let renderedThemeRevision = $themeRevision;
   let renderedEditorConfigKey = JSON.stringify(get(editorConfig));
   let textMateTimer: ReturnType<typeof setTimeout> | undefined;
+  let cursorTimer: ReturnType<typeof setTimeout> | undefined;
+  const externalDocumentSync = Annotation.define<boolean>();
+
+  function reportCursor(currentView: EditorView): void {
+    const head = currentView.state.selection.main.head;
+    const line = currentView.state.doc.lineAt(head);
+    oncursor(line.number - 1, head - line.from, currentView.scrollDOM.scrollTop);
+  }
+
+  async function lspCompletions(context: CompletionContext): Promise<CompletionResult | null> {
+    if (!oncomplete) return null;
+    const line = context.state.doc.lineAt(context.pos);
+    const character = context.pos - line.from;
+    const word = context.matchBefore(/[\w$./:@-]+/);
+    if (!context.explicit && (!word || word.from === word.to)) return null;
+    try {
+      const options = await oncomplete(line.number - 1, character);
+      if (!options.length) return null;
+      return {
+        from: word?.from ?? context.pos,
+        options: options.map((option) => ({
+          ...option,
+          type: option.type ?? 'variable',
+        })),
+        validFor: /^[\w$./:@-]*$/,
+      };
+    } catch {
+      return null;
+    }
+  }
 
   const setTextMateDecorations = StateEffect.define<ReturnType<typeof Decoration.set>>();
   const textMateDecorationField = StateField.define({
@@ -311,10 +345,22 @@
             ? javascript({ typescript: document.grammar === 'TypeScript' })
             : document.grammar === 'Plain Text' ? [] : simpleLanguage(document.grammar);
 
+    const selection = (() => {
+      if (!initialCursor) return undefined;
+      const lines = document.content.split('\n');
+      const lineIndex = Math.max(0, Math.min(initialCursor.line, Math.max(0, lines.length - 1)));
+      const lineText = lines[lineIndex] ?? '';
+      const character = Math.max(0, Math.min(initialCursor.character, lineText.length));
+      let offset = 0;
+      for (let index = 0; index < lineIndex; index += 1) offset += (lines[index]?.length ?? 0) + 1;
+      return { anchor: offset + character };
+    })();
+
     view = new EditorView({
       parent: host,
       state: EditorState.create({
         doc: document.content,
+        selection,
         extensions: [
           basicSetup,
           languageExtension,
@@ -326,6 +372,11 @@
           syntaxHighlighting(activeHighlightStyle),
           textMateDecorationField,
           lintGutter(),
+          autocompletion({
+            override: [lspCompletions],
+            activateOnTyping: true,
+            maxRenderedOptions: 80,
+          }),
           hoverTooltip(
             async (currentView, position) => {
               const line = currentView.state.doc.lineAt(position);
@@ -372,9 +423,15 @@
           }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
-              onchange(update.state.doc.toString());
+              const external = update.transactions.some((transaction) => transaction.annotation(externalDocumentSync));
+              if (!external) onchange(update.state.doc.toString());
               if (textMateTimer) clearTimeout(textMateTimer);
               textMateTimer = setTimeout(() => void applyTextMateGrammar(update.view, document.grammar), 180);
+            }
+            // Only track intentional caret moves — geometry thrash must not spam session saves.
+            if (update.selectionSet || update.docChanged) {
+              if (cursorTimer) clearTimeout(cursorTimer);
+              cursorTimer = setTimeout(() => reportCursor(update.view), 120);
             }
           }),
         ],
@@ -383,10 +440,17 @@
     view.dispatch(setDiagnostics(view.state, editorDiagnostics(view.state.doc, diagnostics)));
     void applyTextMateGrammar(view, document.grammar);
     view.focus();
+    reportCursor(view);
   }
 
   onMount(createView);
   $: if (view && renderedDocumentId !== document.id) queueMicrotask(createView);
+  $: if (view && renderedDocumentId === document.id && view.state.doc.toString() !== document.content) {
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: document.content },
+      annotations: externalDocumentSync.of(true),
+    });
+  }
   $: if (view && renderedThemeRevision !== $themeRevision) {
     renderedThemeRevision = $themeRevision;
     queueMicrotask(createView);
@@ -402,7 +466,11 @@
     view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
     view.focus();
   }
-  onDestroy(() => { if (textMateTimer) clearTimeout(textMateTimer); view?.destroy(); });
+  onDestroy(() => {
+    if (textMateTimer) clearTimeout(textMateTimer);
+    if (cursorTimer) clearTimeout(cursorTimer);
+    view?.destroy();
+  });
 </script>
 
 <div class="editor" bind:this={host} aria-label={`Editor for ${document.title}`}></div>
@@ -414,6 +482,18 @@
     height: 100%;
     overflow: hidden;
     background: var(--atom-editor-background);
+    /* Promote the editor host so WebView2 can composite it on the GPU. */
+    transform: translateZ(0);
+    contain: layout style paint;
+  }
+  .editor :global(.cm-editor) {
+    height: 100%;
+    transform: translateZ(0);
+  }
+  .editor :global(.cm-scroller) {
+    transform: translateZ(0);
+    contain: content;
+    overflow: auto;
   }
   .editor :global(.cm-editor.cm-focused) {
     outline: none;

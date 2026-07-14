@@ -1,0 +1,22 @@
+{
+  "name": "atom-hello-command",
+  "displayName": "Atom Hello Command",
+  "description": "Fixture Node extension for Atom Tauri extension-host MVP",
+  "version": "0.1.0",
+  "publisher": "atom-tauri",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": ["onStartupFinished", "onCommand:atomHello.sayHello"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "atomHello.sayHello",
+        "title": "Atom Hello: Say Hello",
+        "category": "Atom Hello"
+      }
+    ]
+  }
+}

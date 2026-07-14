@@ -1,0 +1,10 @@
+{
+  "name": "atom-extension-host",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Isolated Node extension host for Atom Tauri",
+  "main": "bootstrap.js",
+  "engines": {
+    "node": ">=18"
+  }
+}

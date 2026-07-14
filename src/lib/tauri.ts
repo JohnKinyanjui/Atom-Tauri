@@ -1,12 +1,16 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { AppError, DirectoryEntryDto, LanguageServer, LanguageServerInstallResult, MarketplaceExtension, MarketplaceSearchResult, RecentProject } from './models';
-import type { ExtensionScanResult } from './extensions/contracts';
+import type { DirectoryEntryDto, LanguageServer, LanguageServerInstallResult, MarketplaceExtension, MarketplaceSearchResult, ProjectRunner, RecentProject } from './models';
+import type { ExtensionHostStatus, ExtensionScanResult } from './extensions/contracts';
 
-function normalizeError(error: unknown): AppError {
+function normalizeError(error: unknown): Error {
+  if (error instanceof Error) return error;
   if (typeof error === 'object' && error !== null && 'code' in error && 'message' in error) {
-    return error as AppError;
+    const native = error as { code: unknown; message: unknown };
+    const normalized = new Error(String(native.message));
+    normalized.name = String(native.code);
+    return normalized;
   }
-  return { code: 'UNKNOWN', message: String(error) };
+  return new Error(String(error));
 }
 
 export const atomNative = {
@@ -18,8 +22,16 @@ export const atomNative = {
     try { return await invoke<DirectoryEntryDto>('read_directory', { path }); }
     catch (error) { throw normalizeError(error); }
   },
+  async searchProjectFiles(root: string): Promise<Array<{ path: string; name: string; relative: string }>> {
+    try { return await invoke('search_project_files', { root }); }
+    catch (error) { throw normalizeError(error); }
+  },
   async readTextFile(path: string): Promise<string> {
     try { return await invoke<string>('read_text_file', { path }); }
+    catch (error) { throw normalizeError(error); }
+  },
+  async statTextFile(path: string): Promise<{ path: string; size: number; modifiedMs: number; exists: boolean }> {
+    try { return await invoke('stat_text_file', { path }); }
     catch (error) { throw normalizeError(error); }
   },
   async writeTextFile(path: string, text: string): Promise<void> {
@@ -40,6 +52,10 @@ export const atomNative = {
   },
   async readExtensionAsset(resourceId: string, relativePath: string): Promise<string> {
     try { return await invoke<string>('read_extension_asset', { resourceId, relativePath }); }
+    catch (error) { throw normalizeError(error); }
+  },
+  async readExtensionAssets(resourceId: string, relativePaths: string[]): Promise<Record<string, string>> {
+    try { return await invoke<Record<string, string>>('read_extension_assets', { resourceId, relativePaths }); }
     catch (error) { throw normalizeError(error); }
   },
   async installExtension(): Promise<string | null> {
@@ -64,6 +80,18 @@ export const atomNative = {
   },
   async installLanguageServer(id: string): Promise<LanguageServerInstallResult> {
     try { return await invoke<LanguageServerInstallResult>('install_language_server', { id }); }
+    catch (error) { throw normalizeError(error); }
+  },
+  async listProjectRunners(root: string): Promise<ProjectRunner[]> {
+    try { return await invoke<ProjectRunner[]>('list_project_runners', { root }); }
+    catch (error) { throw normalizeError(error); }
+  },
+  async startProjectRunner(root: string, runnerId: string): Promise<ProjectRunner> {
+    try { return await invoke<ProjectRunner>('start_project_runner', { root, runnerId }); }
+    catch (error) { throw normalizeError(error); }
+  },
+  async stopProjectRunner(): Promise<boolean> {
+    try { return await invoke<boolean>('stop_project_runner'); }
     catch (error) { throw normalizeError(error); }
   },
   async searchExtensionMarketplace(query: string, themes: boolean): Promise<MarketplaceSearchResult> {
@@ -101,5 +129,56 @@ export const atomNative = {
   async lspHover(path: string, languageId: string, line: number, character: number): Promise<unknown> {
     try { return await invoke('lsp_hover', { path, languageId, line, character }); }
     catch (error) { throw normalizeError(error); }
-  }
+  },
+  async lspCompletion(path: string, languageId: string, line: number, character: number): Promise<unknown> {
+    try { return await invoke('lsp_completion', { path, languageId, line, character }); }
+    catch (error) { throw normalizeError(error); }
+  },
+  async lspReferences(path: string, languageId: string, line: number, character: number): Promise<unknown> {
+    try { return await invoke('lsp_references', { path, languageId, line, character }); }
+    catch (error) { throw normalizeError(error); }
+  },
+  async lspRename(path: string, languageId: string, line: number, character: number, newName: string): Promise<unknown> {
+    try { return await invoke('lsp_rename', { path, languageId, line, character, newName }); }
+    catch (error) { throw normalizeError(error); }
+  },
+  async extensionHostStatus(): Promise<ExtensionHostStatus> {
+    try { return await invoke<ExtensionHostStatus>('extension_host_status'); }
+    catch (error) { throw normalizeError(error); }
+  },
+  async setWorkspaceTrust(trusted: boolean): Promise<ExtensionHostStatus> {
+    try { return await invoke<ExtensionHostStatus>('set_workspace_trust', { trusted }); }
+    catch (error) { throw normalizeError(error); }
+  },
+  async startExtensionHost(
+    workspaceFolder: string | undefined,
+    extensionsList: Array<{
+      id: string;
+      displayName: string;
+      version: string;
+      extensionPath: string;
+      main: string;
+      activationEvents: string[];
+      enabled: boolean;
+    }>,
+  ): Promise<ExtensionHostStatus> {
+    try {
+      return await invoke<ExtensionHostStatus>('start_extension_host', {
+        workspaceFolder: workspaceFolder ?? null,
+        extensionsList,
+      });
+    } catch (error) { throw normalizeError(error); }
+  },
+  async stopExtensionHost(): Promise<boolean> {
+    try { return await invoke<boolean>('stop_extension_host'); }
+    catch (error) { throw normalizeError(error); }
+  },
+  async extensionHostExecuteCommand(command: string, args?: unknown): Promise<unknown> {
+    try { return await invoke('extension_host_execute_command', { command, args: args ?? null }); }
+    catch (error) { throw normalizeError(error); }
+  },
+  async extensionHostActivate(extensionId: string): Promise<unknown> {
+    try { return await invoke('extension_host_activate', { extensionId }); }
+    catch (error) { throw normalizeError(error); }
+  },
 };

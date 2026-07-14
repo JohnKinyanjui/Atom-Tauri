@@ -6,6 +6,8 @@
     iconThemeRevision,
     preloadIconsForTree,
     resolveIcon,
+    themeNeedsPathAssets,
+    type ResolvedIcon,
   } from '../lib/extensions/icons';
 
   export let entries: ProjectTreeEntry[];
@@ -27,20 +29,30 @@
 
   $: rows = flatten(entries);
   $: theme = $activeIconTheme;
-  // Re-read when assets land so icons appear without needing a click.
   $: assets = $iconAssets;
   $: revision = $iconThemeRevision;
 
-  // Keep icon state warm for everything currently visible (+ both folder open/closed states).
-  $: if (theme && rows) {
-    void preloadIconsForTree(
-      rows.map((row) => ({
-        name: row.entry.name,
-        kind: row.entry.kind,
-        expanded: row.entry.expanded,
-        isRoot: row.depth === 0,
-      })),
-    );
+  let preloadTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastPreloadKey = '';
+
+  // Immediately warm path icons for every visible row (and closed/open folder states).
+  $: {
+    const key = `${theme?.resourceId ?? ''}|${revision}|${rows.map((row) => `${row.entry.id}:${row.entry.expanded ? 1 : 0}`).join(',')}`;
+    if (theme && themeNeedsPathAssets(theme) && key !== lastPreloadKey) {
+      lastPreloadKey = key;
+      if (preloadTimer) clearTimeout(preloadTimer);
+      // Short debounce coalesces rapid expand/collapse without delaying first paint much.
+      preloadTimer = setTimeout(() => {
+        void preloadIconsForTree(
+          rows.map((row) => ({
+            name: row.entry.name,
+            kind: row.entry.kind,
+            expanded: row.entry.expanded,
+            isRoot: row.depth === 0,
+          })),
+        );
+      }, 16);
+    }
   }
 
   const iconFor = (name: string): string =>
@@ -66,14 +78,23 @@
                         ? 'S'
                         : '·';
 
-  function themeIconUrl(entry: ProjectTreeEntry, depth: number): string | undefined {
-    // Touch revision/assets so Svelte tracks them.
+  function resolvedFor(entry: ProjectTreeEntry, depth: number): ResolvedIcon | null {
     void revision;
     void assets;
-    if (!theme) return undefined;
-    const icon = resolveIcon(theme, entry.name, entry.kind === 'directory', Boolean(entry.expanded), depth === 0);
-    if (!icon?.assetPath) return undefined;
+    if (!theme) return null;
+    return resolveIcon(theme, entry.name, entry.kind === 'directory', Boolean(entry.expanded), depth === 0);
+  }
+
+  function themeIconUrl(icon: ResolvedIcon | null): string | undefined {
+    void assets;
+    void revision;
+    if (!theme || !icon?.assetPath) return undefined;
     return assets[`${theme.resourceId}:${icon.assetPath}`];
+  }
+
+  function onRowActivate(entry: ProjectTreeEntry): void {
+    if (entry.kind === 'directory') ontoggle(entry.id);
+    else onselect(entry);
   }
 </script>
 
@@ -82,27 +103,41 @@
     <div class="empty-project"><strong>No folder open</strong><span>Use File → Open Folder…</span></div>
   {/if}
   {#each rows as row (row.entry.id)}
-    {@const iconUrl = themeIconUrl(row.entry, row.depth)}
+    {@const icon = resolvedFor(row.entry, row.depth)}
+    {@const iconUrl = themeIconUrl(icon)}
     <button
+      type="button"
       class:selected={selectedPath === row.entry.path}
       class:root={row.depth === 0}
       class="tree-row"
       style={`padding-left:${5 + row.depth * 17}px`}
-      onclick={() => (row.entry.kind === 'directory' ? ontoggle(row.entry.id) : onselect(row.entry))}
+      onclick={() => onRowActivate(row.entry)}
     >
       {#if row.entry.kind === 'directory'}
-        <span class:expanded={row.entry.expanded} class="arrow">›</span>
+        <span class:expanded={row.entry.expanded} class:loading={row.entry.loading} class="arrow" aria-hidden="true">›</span>
         {#if iconUrl}
-          <img class="theme-icon" src={iconUrl} alt="" />
+          <img class="theme-icon" src={iconUrl} alt="" draggable="false" loading="eager" decoding="async" />
+        {:else if icon?.fontCharacter && icon.fontFamily}
+          <span
+            class="theme-font-icon"
+            style={`font-family:"${icon.fontFamily}";color:${icon.fontColor || 'var(--atom-syntax-orange)'};font-size:${icon.fontSize || '15px'}`}
+            aria-hidden="true"
+          >{icon.fontCharacter}</span>
         {:else}
-          <span class="folder-icon"></span>
+          <span class="folder-icon" aria-hidden="true"></span>
         {/if}
       {:else}
-        <span class="arrow spacer"></span>
+        <span class="arrow spacer" aria-hidden="true"></span>
         {#if iconUrl}
-          <img class="theme-icon" src={iconUrl} alt="" />
+          <img class="theme-icon" src={iconUrl} alt="" draggable="false" loading="eager" decoding="async" />
+        {:else if icon?.fontCharacter && icon.fontFamily}
+          <span
+            class="theme-font-icon"
+            style={`font-family:"${icon.fontFamily}";color:${icon.fontColor || 'var(--atom-syntax-yellow)'};font-size:${icon.fontSize || '15px'}`}
+            aria-hidden="true"
+          >{icon.fontCharacter}</span>
         {:else}
-          <span class="file-icon">{iconFor(row.entry.name)}</span>
+          <span class="file-icon" aria-hidden="true">{iconFor(row.entry.name)}</span>
         {/if}
       {/if}
       <span class="name">{row.entry.name}</span>
@@ -121,6 +156,9 @@
     user-select: none;
     scrollbar-width: none;
     -ms-overflow-style: none;
+    pointer-events: auto;
+    transform: translateZ(0);
+    contain: layout style paint;
   }
   .tree-view::-webkit-scrollbar {
     display: none;
@@ -142,6 +180,7 @@
     text-align: left;
     white-space: nowrap;
     cursor: default;
+    pointer-events: auto;
   }
   .tree-row.root {
     height: 30px;
@@ -152,6 +191,7 @@
     position: absolute;
     inset: 0 -5px;
     z-index: 0;
+    pointer-events: none;
   }
   .tree-row:hover::before {
     background: var(--atom-hover-background);
@@ -165,6 +205,7 @@
   .tree-row > * {
     position: relative;
     z-index: 1;
+    pointer-events: none;
   }
   .arrow {
     width: 10px;
@@ -176,6 +217,12 @@
   }
   .arrow.expanded {
     transform: rotate(90deg);
+  }
+  .arrow.loading {
+    animation: tree-loading 0.7s linear infinite;
+  }
+  @keyframes tree-loading {
+    to { transform: rotate(360deg); }
   }
   .spacer {
     font-size: 0;
@@ -208,6 +255,20 @@
     height: 15px;
     object-fit: contain;
     flex: 0 0 15px;
+    /* Avoid flash while decoding */
+    content-visibility: auto;
+  }
+  .theme-font-icon {
+    width: 15px;
+    height: 15px;
+    flex: 0 0 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    font-style: normal;
+    font-weight: normal;
+    -webkit-font-smoothing: antialiased;
   }
   .name {
     overflow: hidden;

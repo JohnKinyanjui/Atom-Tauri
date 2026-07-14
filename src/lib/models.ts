@@ -16,10 +16,21 @@ export interface Tab {
 }
 
 export interface Pane {
+  kind: 'pane';
   id: string;
   tabs: Tab[];
   activeTabId: string;
 }
+
+export interface PaneAxis {
+  kind: 'axis';
+  id: string;
+  orientation: 'horizontal' | 'vertical';
+  children: PaneNode[];
+  sizes: number[];
+}
+
+export type PaneNode = Pane | PaneAxis;
 
 export interface ProjectTreeEntry {
   id: string;
@@ -27,6 +38,8 @@ export interface ProjectTreeEntry {
   path: string;
   kind: 'file' | 'directory';
   expanded?: boolean;
+  childrenLoaded?: boolean;
+  loading?: boolean;
   children?: ProjectTreeEntry[];
 }
 
@@ -78,7 +91,7 @@ export interface LanguageServer {
   installHint: string;
   binaryPath?: string;
 }
-  export interface LanguageServerInstallResult { id: string; installed: boolean; message: string }
+export interface LanguageServerInstallResult { id: string; installed: boolean; message: string }
 
 export interface MarketplaceExtension {
   id: string; namespace: string; name: string; version: string; displayName: string;
@@ -96,3 +109,17 @@ export interface LspDiagnostic {
 
 export interface NavigationTarget { line: number; character: number; nonce: number }
 export interface EditorIssue { path: string; diagnostic: LspDiagnostic }
+
+export interface ProjectRunner {
+  id: string;
+  name: string;
+  command: string;
+  available: boolean;
+  toolPath?: string;
+}
+
+export interface ProjectRunEvent {
+  runnerId: string;
+  kind: 'system' | 'stdout' | 'stderr' | 'exit' | 'stopped';
+  text: string;
+}

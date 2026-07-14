@@ -192,32 +192,99 @@ mod tests {
     use super::*;
     use zip::{write::SimpleFileOptions, ZipWriter};
 
+    fn test_root(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "atom-vsix-{name}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    fn write_vsix(path: &Path, entries: &[(&str, &[u8])]) {
+        let file = fs::File::create(path).unwrap();
+        let mut archive = ZipWriter::new(file);
+        for (name, contents) in entries {
+            archive
+                .start_file(*name, SimpleFileOptions::default())
+                .unwrap();
+            archive.write_all(contents).unwrap();
+        }
+        archive.finish().unwrap();
+    }
+
     #[test]
     fn installs_and_uninstalls_a_vsix() {
-        let root = std::env::temp_dir().join(format!("atom-vsix-{}", std::process::id()));
+        let root = test_root("roundtrip");
         let store = root.join("extensions");
         fs::create_dir_all(&root).unwrap();
         let archive_path = root.join("sample.vsix");
-        let file = fs::File::create(&archive_path).unwrap();
-        let mut archive = ZipWriter::new(file);
-        archive
-            .start_file("extension/package.json", SimpleFileOptions::default())
-            .unwrap();
-        archive
-            .write_all(br#"{"name":"sample","publisher":"atom","version":"1.0.0"}"#)
-            .unwrap();
-        archive
-            .start_file("extension/themes/sample.json", SimpleFileOptions::default())
-            .unwrap();
-        archive
-            .write_all(br##"{"colors":{"editor.background":"#112233"}}"##)
-            .unwrap();
-        archive.finish().unwrap();
+        write_vsix(
+            &archive_path,
+            &[
+                (
+                    "extension/package.json",
+                    br#"{"name":"sample","publisher":"atom","version":"1.0.0"}"#,
+                ),
+                (
+                    "extension/themes/sample.json",
+                    br##"{"colors":{"editor.background":"#112233"}}"##,
+                ),
+            ],
+        );
 
         assert_eq!(install(&archive_path, &store).unwrap(), "atom.sample");
         assert!(store.join("atom.sample-1.0.0/package.json").is_file());
         assert!(uninstall(&store, "atom.sample").unwrap());
         assert!(!store.join("atom.sample-1.0.0").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_archive_path_traversal_without_writing_outside_store() {
+        let root = test_root("traversal");
+        let store = root.join("extensions");
+        fs::create_dir_all(&root).unwrap();
+        let archive_path = root.join("malicious.vsix");
+        write_vsix(
+            &archive_path,
+            &[
+                (
+                    "extension/package.json",
+                    br#"{"name":"sample","publisher":"atom","version":"1.0.0"}"#,
+                ),
+                ("extension/../../escaped.txt", b"escaped"),
+            ],
+        );
+
+        let failure = install(&archive_path, &store).unwrap_err();
+        assert_eq!(failure.code, "VSIX_PATH_INVALID");
+        assert!(!root.join("escaped.txt").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_case_colliding_archive_paths() {
+        let root = test_root("collision");
+        let store = root.join("extensions");
+        fs::create_dir_all(&root).unwrap();
+        let archive_path = root.join("collision.vsix");
+        write_vsix(
+            &archive_path,
+            &[
+                (
+                    "extension/package.json",
+                    br#"{"name":"sample","publisher":"atom","version":"1.0.0"}"#,
+                ),
+                ("extension/themes/Dark.json", b"{}"),
+                ("extension/themes/dark.json", b"{}"),
+            ],
+        );
+
+        let failure = install(&archive_path, &store).unwrap_err();
+        assert_eq!(failure.code, "VSIX_DUPLICATE_PATH");
         fs::remove_dir_all(root).unwrap();
     }
 }

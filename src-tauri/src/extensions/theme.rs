@@ -142,3 +142,73 @@ fn merge(base: &mut Value, overlay: Value) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::extensions::scanner::RegisteredResource;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn test_root(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "atom-theme-{name}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    #[test]
+    fn resolves_jsonc_includes_and_merges_colors_and_token_rules() {
+        let root = test_root("include");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("base.json"),
+            r##"{
+                // JSONC is accepted by VS Code themes.
+                colors: { "editor.background": "#101010", "editor.foreground": "#eeeeee" },
+                tokenColors: [{ scope: "comment", settings: { foreground: "#777777" } }],
+            }"##,
+        )
+        .unwrap();
+        fs::write(
+            root.join("child.json"),
+            r##"{
+                include: "./base.json",
+                colors: { "editor.background": "#202020" },
+                tokenColors: [{ scope: "keyword", settings: { foreground: "#ff00ff" } }],
+            }"##,
+        )
+        .unwrap();
+
+        let loaded = load(&RegisteredResource {
+            extension_root: root.clone(),
+            path: root.join("child.json"),
+        })
+        .unwrap();
+
+        assert_eq!(loaded["colors"]["editor.background"], "#202020");
+        assert_eq!(loaded["colors"]["editor.foreground"], "#eeeeee");
+        assert_eq!(loaded["tokenColors"].as_array().unwrap().len(), 2);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_theme_include_cycles() {
+        let root = test_root("cycle");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.json"), r#"{ include: "./b.json" }"#).unwrap();
+        fs::write(root.join("b.json"), r#"{ include: "./a.json" }"#).unwrap();
+
+        let failure = load(&RegisteredResource {
+            extension_root: root.clone(),
+            path: root.join("a.json"),
+        })
+        .unwrap_err();
+
+        assert_eq!(failure.code, "THEME_INCLUDE_CYCLE");
+        fs::remove_dir_all(root).unwrap();
+    }
+}
